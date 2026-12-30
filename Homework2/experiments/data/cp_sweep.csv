@@ -1,0 +1,4 @@
+n,dist,algo,seconds,closest_dist,ok
+100000,uniform,dc,0.076369,6.59833040133,1
+300000,uniform,dc,0.251582,1.71631563236,1
+1000000,uniform,dc,1.005261,0.535827543529,1

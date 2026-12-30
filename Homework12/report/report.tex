@@ -1,0 +1,225 @@
+% !TeX program = xelatex
+\documentclass[UTF8,10pt,a4paper,linespread=1.25]{ctexart}
+\usepackage[margin=2.05cm,footskip=10mm]{geometry}
+\usepackage{amsmath,booktabs,multicol,pgfplots}
+\pgfplotsset{compat=1.18}
+\setlength{\columnsep}{8mm}
+\setlength{\multicolsep}{5pt}
+\ctexset{section={beforeskip=10pt,afterskip=6pt,format=\large\bfseries},
+  subsection={beforeskip=8pt,afterskip=4pt,format=\normalsize\bfseries}}
+\newcommand{\key}[1]{\par\noindent\textbf{#1}\quad}
+\newcommand{\fn}[1]{\par\noindent\textbf{函数原型}\par\noindent{\small\ttfamily #1}\par}
+\definecolor{ink}{HTML}{215680}
+\definecolor{rust}{HTML}{B54C21}
+\definecolor{pine}{HTML}{08796A}
+\pgfplotsset{curve/.style={thick,mark size=2pt},
+  graph/.style={width=\linewidth,height=6.1cm,tick label style={font=\small},
+    label style={font=\small},axis lines=left,axis line style={black!55},
+    ymajorgrids,grid style={black!13},tick align=outside,
+    legend style={draw=none,font=\footnotesize,cells={anchor=west},fill=none},
+    legend pos=north west}}
+\pagestyle{plain}
+\begin{document}
+\begin{center}
+{\LARGE\bfseries 并行矩阵乘法实验报告}
+\end{center}
+\begin{abstract}
+对同一对方阵，分别用串行、循环并行和分治并行三种方法计算乘积，再用两轮分治法考察省去临时矩阵的代价。以 512 阶方阵为例，8 线程循环并行耗时 74.65 毫秒，分治并行耗时 51.08 毫秒。把递归截止阶数从 64 提高到 256 后，两轮法每轮只剩四个子乘法可并行，耗时由 53.19 增至 96.58 毫秒。
+\end{abstract}
+
+\begin{multicols}{2}
+\section{问题}
+给定 $n$ 阶方阵 $A,B,C$，计算
+\[
+   c_{ij}\gets c_{ij}+\sum_{k=1}^n a_{ik}b_{kj}.
+\]
+令 $C$ 初值为零即可得到 $AB$。沿用课件的分块方法，取 $n$ 为 2 的幂。程序用 \texttt{Block} 保存矩阵起点和行距，划分子块时无需复制元素。
+
+\section{实验环境}
+Windows 11 家庭版，AMD Ryzen AI 9 HX 370（12 核、24 线程）。使用 GCC 14.2.0，编译选项为 \texttt{-std=c++17 -O3 -fopenmp}。矩阵按行存放，元素为 32 位有符号整数。
+
+\section{算法分析}
+用 $W$ 表示工作量，$S$ 表示跨度。以下按课件的理想派生与同步模型分析，辅助空间不计输入和输出矩阵。
+
+\subsection{串行乘法}
+\fn{void serial(Block A, Block B,\\\null\hspace{6em}Block C, int n);}
+\key{算法描述}按 $i,j,k$ 的次序枚举下标。内层循环结束时，$C$ 的第 $(i,j)$ 项恰好增加了 $A$ 的第 $i$ 行与 $B$ 的第 $j$ 列的内积。
+\key{复杂度}共执行 $n^3$ 次乘加，故 $W=S=\Theta(n^3)$，辅助空间为 $\Theta(1)$。
+
+\subsection{循环并行乘法}
+\fn{void loop(Block A, Block B,\\\null\hspace{5em}Block C, int n);}
+\key{算法描述}按课件第 41 页将 $i,j$ 两层循环并行化。用 \texttt{collapse(2)} 将 $n^2$ 个下标对静态分给各线程。一个输出元素只由一个线程负责，沿 $k$ 顺序求和，无须加锁。
+\key{复杂度}两层并行循环的控制跨度均为 $\Theta(\lg n)$，每个内积需要 $\Theta(n)$ 步，故 $W=\Theta(n^3)$，$S=\Theta(n)$，并行度为 $\Theta(n^2)$。每个线程只需常数个局部变量。
+
+\columnbreak
+\subsection{分治并行乘法}
+\fn{void recursive(Block A, Block B,\\\null\hspace{3em}Block C, int n, int b);}
+\key{算法描述}按课件第 43--45 页，在每个非叶结点分配并行清零的 $n$ 阶临时矩阵 $D$。对 $i,j\in\{1,2\}$ 同时计算
+\[
+\begin{aligned}
+ C_{ij}&\gets C_{ij}+A_{i1}B_{1j},\\
+ D_{ij}&\gets D_{ij}+A_{i2}B_{2j}.
+\end{aligned}
+\]
+前七项用 \texttt{task} 派生，最后一项直接调用。八个目标块互不重叠。离开 \texttt{taskgroup} 时全部子乘法已完成，再并行执行 $C\gets C+D$。以单元素乘加为基础，分块公式保证每一层都得到正确结果。
+
+\key{复杂度}清零、合并均可逐元素并行。八个乘法在关键路径上只计一个，故
+\[
+\begin{aligned}
+ W(n)&=8W(n/2)+\Theta(n^2),\\
+ S(n)&=S(n/2)+\Theta(\lg n).
+\end{aligned}
+\]
+解得 $W=\Theta(n^3)$，$S=\Theta(\lg^2 n)$。两者相除得到并行度 $\Theta(n^3/\lg^2 n)$。
+\key{辅助空间}每个非叶调用都要分配自己的临时矩阵。若按深度优先顺序串行执行，则一条递归路径上同时存放的临时元素数小于
+\[
+   n^2\sum_{i=0}^{\infty}4^{-i}=\frac{4}{3}n^2.
+\]
+若所有分支同时展开到标量，最深的非叶层就有 $(n/2)^3$ 块二阶临时矩阵，峰值可达 $\Theta(n^3)$。
+
+\subsection{对照算法：两轮分治}
+\fn{void two\_phase(Block A, Block B,\\\null\hspace{3em}Block C, int n, int b);}
+\key{算法描述}先将四项 $A_{i1}B_{1j}$ 累加到 $C_{ij}$，同步后再累加另四项。两轮之间的等待消除了对同一块的并发写入，也省去了 $D$。
+\key{复杂度}每层关键路径经过两个子乘法，故 $S(n)=2S(n/2)+\Theta(1)=\Theta(n)$，工作量仍为 $\Theta(n^3)$。一条递归路径的栈空间为 $O(\lg n)$。
+\end{multicols}
+\newpage
+
+\begin{multicols}{2}
+\section{实验设计}
+\subsection{正确性检验}
+另写一个按 $k,i,j$ 顺序累加外积的参考程序，以 64 位整数计算答案。测试零矩阵、单位矩阵、全 $-9$ 乘全 $9$、随机矩阵以及初值非零的随机累加。最后一组可以检出把 $C\gets C+AB$ 写成 $C\gets AB$ 的错误。
+
+阶数从 1 到 128 逐次加倍，线程数取 1、2、4、8，截止阶数 $b$ 取 1、4、16、64，保留 $n\le16b$ 的组合。四种算法在全部 560 组中均逐项通过。性能测试同样逐项核对，最大绝对值不超过 $1024\times9^2=82944$，不会溢出。
+
+例如，取 $A=\left(\begin{smallmatrix}1&2\\3&4\end{smallmatrix}\right)$，$B=\left(\begin{smallmatrix}5&6\\7&8\end{smallmatrix}\right)$，初始 $C=0$。在 $b=1$、4 线程下，程序输出
+\[
+ \begin{pmatrix}5&6\\15&18\end{pmatrix}
+ +\begin{pmatrix}14&16\\28&32\end{pmatrix}
+ =\begin{pmatrix}19&22\\43&50\end{pmatrix}.
+\]
+\subsection{数据生成与计时}
+每组用种子 2026 初始化 \texttt{mt19937}，依次生成 $A,B$，将输出对 19 取余后减 9。相同阶数使用相同输入。关闭 OpenMP 动态调节，先确认实际线程数。四种算法各预热一次，随后轮换执行顺序，取 7 次墙钟时间的中位数。
+
+用 \texttt{steady\_clock} 计时，包含并行区、任务调度、同步和临时矩阵操作，排除输入生成、公共的 $C$ 清零、核验与输出。
+
+\subsection{递归截止条件}
+取 $b=1$ 时严格递归到单个元素，清零和合并用 \texttt{taskloop} 逐元素划分。取 $b>1$ 时，$n\le b$ 的子问题改用串行三重循环，清零和合并的任务粒度参数设为 4096 个元素。分块公式与同步位置保持不变。
+\end{multicols}
+
+\section{结果分析}
+\subsection{矩阵阶数与计算时间}
+\begin{center}
+表 1\quad 各算法的运行时间（毫秒），$P=8$，$b=64$\\[4pt]
+\renewcommand{\arraystretch}{1.13}
+\begin{tabular*}{.95\linewidth}{@{\extracolsep{\fill}}rrrrrr@{}}
+\toprule
+$n$ & 串行 & 循环并行 & 分治并行 & 两轮分治 & 串行时间／分治时间\\
+\midrule
+16   & 0.005    & 0.101   & 0.248   & 0.177   & 0.02\\
+32   & 0.031    & 0.131   & 0.233   & 0.246   & 0.13\\
+64   & 0.217    & 0.258   & 0.445   & 0.577   & 0.49\\
+128  & 3.225    & 1.120   & 0.913   & 1.135   & 3.53\\
+256  & 22.886   & 7.053   & 5.405   & 5.398   & 4.23\\
+512  & 293.598  & 74.647  & 51.075  & 53.189  & 5.75\\
+1024 & 6144.417 & 770.049 & 605.473 & 665.515 & 10.15\\
+\bottomrule
+\end{tabular*}
+\end{center}
+
+\begin{multicols}{2}
+\key{多大时值得并行？}在表 1 的采样点中，$n\le64$ 时串行最快。此时分治法一进入并行区便到达叶结点，只有一个线程执行乘法，其余线程等待。到 $n=128$ 时，分治法恰好能分出八个 64 阶乘法，时间降到串行的约 $28\%$。
+
+\key{为什么耗时不总是增至八倍？}阶数翻倍，乘加次数必然增至八倍。从 128 到 256 阶，串行时间增至 7.10 倍，而从 512 到 1024 阶则增至 20.93 倍。后一组中，按列读 $B$ 的相邻访问相距 4096 字节。分块缩小了短期内反复访问的范围，可能改善缓存利用率。本实验未测缓存缺失率，无法仅凭耗时确定具体原因。
+
+\subsection{按课件递归到单元素}
+\begin{center}
+表 2\quad $P=8$，$b=1$，单位为毫秒\\[3pt]
+\begin{tabular}{rrr}
+\toprule
+$n$ & 分治并行 & 两轮分治\\
+\midrule
+16 & 13.608 & 6.400\\
+32 & 106.263 & 49.413\\
+64 & 835.249 & 383.897\\
+\bottomrule
+\end{tabular}
+\end{center}
+分治时间依次增至 7.81 和 7.86 倍，两轮法增至 7.72 和 7.77 倍，与立方工作量相符。64 阶时共有 $64^3$ 个叶结点，每个只做一次乘加，派生和同步的代价远超计算本身。这也解释了表 1 采用截止条件的原因。
+\end{multicols}
+\newpage
+\subsection{线程数与加速比}
+固定 $n=512$，$b=64$。为了单独观察增加线程的收益，对每种算法分别计算 $T_1/T_P$，其中 $T_1$ 是同一程序只使用一个线程的时间。图 1 的虚线表示理想线性加速。
+
+\begin{center}
+\begin{minipage}{.52\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[graph,xmin=0.5,xmax=12.6,ymin=0,ymax=12.6,xtick={1,2,4,8,12},
+ytick={0,2,4,6,8,10,12},xlabel={线程数 $P$},ylabel={加速比}]
+\addplot[gray,dashed,forget plot] coordinates {(1,1) (12,12)};
+\addplot[curve,ink,mark=*] coordinates {(1,1)(2,1.88)(4,3.41)(8,5.25)(12,6.73)};
+\addlegendentry{循环并行}
+\addplot[curve,rust,mark=square*] coordinates {(1,1)(2,1.94)(4,3.50)(8,6.50)(12,7.93)};
+\addlegendentry{分治并行}
+\addplot[curve,pine,mark=triangle*,dashed] coordinates {(1,1)(2,1.82)(4,3.49)(8,6.12)(12,7.66)};
+\addlegendentry{两轮分治}
+\end{axis}
+\end{tikzpicture}\\
+图 1\quad 三种并行算法的加速比
+\end{minipage}\hfill
+\begin{minipage}{.46\linewidth}
+\centering
+表 3\quad 不同线程数下的耗时（毫秒）\\[6pt]
+\small
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{@{}rrrr@{}}
+\toprule
+$P$ & 循环并行 & 分治并行 & 两轮分治\\
+\midrule
+1 & 391.864 & 331.935 & 325.660\\
+2 & 208.445 & 171.329 & 178.965\\
+4 & 115.067 & 94.787 & 93.233\\
+8 & 74.647 & 51.075 & 53.189\\
+12 & 58.233 & 41.840 & 42.542\\
+\bottomrule
+\end{tabular}
+\end{minipage}
+\end{center}
+\begin{multicols}{2}
+\key{并行效率}分治法用 4 个线程时的效率为 $3.50/4\approx88\%$，用 12 个线程时降为 $7.93/12\approx66\%$。即使理论并行度很高，任务调度、同步等待和共享内存带宽也会限制加速。8 线程下，两个分治版本七次测量的范围分别为 $46.65$ 至 $54.32$ 和 $47.86$ 至 $59.06$ 毫秒。两者有较大重叠，仅凭中位数相差约 2 毫秒还不能断定谁更快。
+
+\key{表 1 的 10.15 倍从何而来？}对 1024 阶方阵补测单线程分治，得到 4355.555 毫秒。表 1 中的比值可以拆成
+\[
+\frac{6144.417}{4355.555}\times
+\frac{4355.555}{605.473}
+\approx 1.41\times7.19.
+\]
+前一项比较两种实现，后一项才是分治程序从 1 个线程增到 8 个线程的加速比。两次测试的串行时间也有波动，故前一项只能粗略估计分块等实现差异的影响。
+
+\subsection{临时矩阵与截止阶数}
+\begin{center}
+表 4\quad $n=512$，$P=8$，单位为毫秒\\[4pt]
+\begin{tabular}{rrr}
+\toprule
+$b$ & 分治并行 & 两轮分治\\
+\midrule
+16 & 90.993 & 63.969\\
+32 & 51.324 & 50.268\\
+64 & 51.075 & 53.189\\
+128 & 51.337 & 57.076\\
+256 & 53.261 & 96.576\\
+\bottomrule
+\end{tabular}
+\end{center}
+\columnbreak
+\key{子问题过小}当 $b$ 从 64 降到 16 时，叶结点数从 $8^3=512$ 增至 $32^3=32768$。分治法为每个非叶结点分配一次 $D$，分配次数由 $(512-1)/7=73$ 增至 4681。两轮法省去这些操作，在 $b=16$ 时比带临时矩阵的版本少用约 $30\%$ 的时间。
+
+\key{子问题过大}当 $b=256$ 时，根结点下一层就是串行叶结点。带临时矩阵的版本可同时计算八个乘积，两轮法每轮最多只用四个线程。实测后者耗时为前者的 1.81 倍。此时两轮法的瓶颈正是第 1 题中增加的那一次同步。
+
+\section{总结}
+在本机的测试范围内，64 阶及以下优先用串行法。对较大的矩阵，循环并行只需改动两层循环，分治并行在 512、1024 阶的用时更短。若希望省去临时矩阵，应让每轮都有足够多的子问题。在 512 阶、8 线程下，两轮法取 $b=32$ 时用时最短。
+
+\section*{AI 使用情况}
+{\small 使用 OpenAI Codex 整理实验数据。}
+\end{multicols}
+\end{document}

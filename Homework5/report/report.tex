@@ -1,0 +1,74 @@
+\documentclass[11pt,a4paper]{ctexart}
+\usepackage{amsmath,amssymb,booktabs,graphicx,geometry,float,hyperref}
+\geometry{left=2.25cm,right=2.25cm,top=2.15cm,bottom=2.15cm}
+\hypersetup{colorlinks=true,linkcolor=blue!45!black}
+\title{图像接缝压缩实验报告}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+实现基于动态规划的图像接缝压缩。程序读取常见图像文件，按用户指定的宽高逐次删除低能量接缝，并保存结果。实验以穷举法核验小规模最优性，用确定性生成的图像测量运行时间。结果表明，单条接缝的耗时随图像像素数增长，连续删除的总耗时近似与删除接缝数成正比。
+\end{abstract}
+
+\section{问题}
+给定 $m\times n$ 的 RGB 图像，删除每行一个像素，使图像宽度减一。相邻行删除位置的列号差不得超过 $1$。横向接缝由转置图像上的同一算法处理。重复操作后，将图像缩小到用户给定的任意合法宽高。
+
+\section{实验环境}
+操作系统为 Windows，语言为 Python 3，图像读写使用 Pillow，数组运算使用 NumPy。程序通过 \texttt{perf\_counter} 计时。计时包含能量计算、动态规划、接缝回溯和像素删除，不包含图像文件读写。每个规模运行三次，报告中位数。
+
+\section{算法分析}
+\subsection{像素能量}
+记像素 RGB 向量为 $A_{i,j}$。定义
+\begin{equation}
+E_{i,j}=\|A_{i,j+1}-A_{i,j-1}\|_2^2+\|A_{i+1,j}-A_{i-1,j}\|_2^2.
+\end{equation}
+边界处使用最近像素代替越界像素。这个非负代价体现水平和竖直方向的颜色变化，颜色变化越大，删除该像素越容易破坏局部结构。能量数组的计算量为 $\Theta(mn)$。
+
+\subsection{最小接缝}
+令 $D_{i,j}$ 为从第一行到 $(i,j)$ 的最小累计能量，则
+\begin{equation}
+D_{1,j}=E_{1,j},\qquad
+D_{i,j}=E_{i,j}+\min_{k\in\{j-1,j,j+1\}\cap[1,n]}D_{i-1,k}.
+\end{equation}
+逐行计算 $D$，同时记录取得最小值的上一行列号。由末行最小值回溯得到接缝。同值时选较左的前驱，使结果确定。任意合法接缝到 $(i,j)$ 必须经过三个候选前驱之一。若其前缀并非最优，则可用更低代价的前缀替换，因而违反最优性。因此递推式给出全局最小接缝。单次计算时间 $\Theta(mn)$，前驱矩阵和删除时的输出数组占用 $\Theta(mn)$ 空间。
+
+\subsection{连续压缩}
+每删除一条接缝后重新计算能量，因为邻接关系已经改变。设纵向删除 $r=n-n'$ 条、横向删除 $s=m-m'$ 条，且先纵向后横向。总时间为
+\begin{equation}
+\Theta\!\left(m\sum_{k=0}^{r-1}(n-k)+n'\sum_{\ell=0}^{s-1}(m-\ell)\right),
+\end{equation}
+即 $O((r+s)mn)$，峰值辅助空间为 $O(mn)$。
+
+\section{实验设计}
+正确性测试为 $1\le m\le5$、$1\le n\le4$ 的随机代价矩阵各生成 $20$ 组，并对每组穷举全部合法接缝，比较动态规划的代价。另测试目标尺寸、接缝数量及邻行连续性。
+
+性能实验生成 $N\times N$ 的确定性 RGB 图案，$N\in\{64,128,256,512\}$。分别删除一条接缝和 $N/8$ 条接缝。图案结合渐变与棋盘结构，固定公式和输入，避免随机输入差异。程序还生成 $240\times160$ 示例图，并压缩到 $180\times120$。
+
+\section{结果分析}
+所有小规模实例中，动态规划代价与穷举最优值一致。示例压缩后的尺寸为 $180\times120$，共删除 $60$ 条纵向和 $40$ 条横向接缝。
+
+\begin{table}[H]\centering
+\caption{运行时间中位数，单位：秒}
+\begin{tabular}{rrrrr}\toprule
+$N$ & 删除 1 条 & 删除 $N/8$ 条 & 接缝数 & 连续删除时间/接缝数\\\midrule
+64 & 0.003569 & 0.033657 & 8 & 0.004207\\
+128 & 0.009564 & 0.148843 & 16 & 0.009303\\
+256 & 0.026804 & 0.843612 & 32 & 0.026363\\
+512 & 0.069951 & 4.456760 & 64 & 0.069637\\\bottomrule
+\end{tabular}
+\end{table}
+
+规模增大时，删除单条接缝从 $0.003569$ 秒增长到 $0.069951$ 秒。$N$ 每次翻倍，像素数变为四倍，实测时间比依次约为 $2.68$、$2.80$、$2.61$。小规模时固定开销占比较高，因此尚未达到理论上的四倍。连续删除的每条平均时间与单次删除相近，例如 $N=512$ 时分别为 $0.069637$ 秒和 $0.069951$ 秒，与逐条重算的复杂度分析相符。
+
+\begin{figure}[H]\centering
+\begin{minipage}{0.48\linewidth}\centering\includegraphics[width=\linewidth]{../experiments/data/sample.png}\\原图：$240\times160$\end{minipage}\hfill
+\begin{minipage}{0.48\linewidth}\centering\includegraphics[width=\linewidth]{../experiments/data/sample_carved.png}\\结果：$180\times120$\end{minipage}
+\caption{确定性图案的接缝压缩示例}
+\end{figure}
+
+\section{结论}
+动态规划可在 $\Theta(mn)$ 时间内准确找出单条最低能量接缝。通过转置复用同一实现，可以按任意合法目标尺寸压缩图像。实测时间趋势与逐次扫描当前图像的分析相符。
+
+\section*{AI 使用情况}
+使用了 OpenAI Codex 辅助生成实验用图像和整理实验数据。
+\end{document}

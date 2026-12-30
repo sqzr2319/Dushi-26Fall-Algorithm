@@ -1,0 +1,286 @@
+\documentclass[11pt,a4paper]{ctexart}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{geometry}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{hyperref}
+
+\geometry{left=2.5cm,right=2.5cm,top=2.6cm,bottom=2.5cm}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{算法分析与设计基础\quad Homework 2}
+\fancyhead[R]{\thepage}
+\setlength{\headheight}{14pt}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\T}{\Theta}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{2.2cm}
+{\Huge\bfseries 实验报告\par}
+\vspace{0.6cm}
+{\LARGE Homework 2\par}
+\vspace{1.4cm}
+{\Large 题 1：比较不同的矩阵乘法\par}
+\vspace{0.4cm}
+{\Large 题 2：平面上的最近点对\par}
+\vspace{2.5cm}
+\begin{tabular}{rl}
+\toprule
+课程 & 算法分析与设计基础\\
+学期 & 2026 秋\\
+作业 & Homework 2\\
+日期 & 2026 年 9 月\\
+\bottomrule
+\end{tabular}
+\vfill
+\end{titlepage}
+
+\section*{摘要}
+\addcontentsline{toc}{section}{摘要}
+
+本实验完成 Homework 2 的两道题。第一题实现并比较朴素矩阵乘法、
+普通分治矩阵乘法和 Strassen 矩阵乘法；第二题实现最近点对的暴力算法
+和 $\T(n\lg n)$ 分治算法。实验结果表明，矩阵规模较大且为 2 的幂时，
+Strassen 的实际运行时间通常低于前两种算法；最近点对分治算法的实测增长
+接近 $\T(n\lg n)$，而暴力算法接近 $\T(n^2)$。
+
+\tableofcontents
+\newpage
+
+\section{问题}
+
+题目来源：\textit{Homework2.pdf}。第一题选择矩阵乘法，并完成第二题。
+
+\subsection{矩阵乘法}
+
+给定两个 $n\times n$ 矩阵 $A,B$，求
+\[
+C=A B,\qquad c_{ij}=\sum_{k=1}^{n}a_{ik}b_{kj}.
+\]
+要求比较不同矩阵乘法算法的正确性和运行时间。
+
+\subsection{最近点对}
+
+给定平面点集 $P$，求欧氏距离最小的两个点，并比较暴力算法
+$\T(n^2)$ 与分治算法 $\T(n\lg n)$ 的实际运行时间。
+
+\section{实验环境}
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+项目 & 配置\\
+\midrule
+操作系统 & Windows 11\\
+处理器 & AMD Ryzen AI 9 HX 370\\
+内存 & 32 GB\\
+编译器 & GCC 14.2.0（MinGW-w64）\\
+编译选项 & \code{-std=c++17 -O2}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+矩阵使用单精度浮点数，最近点对内部比较距离平方。
+
+\subsection{实验设计}
+
+矩阵 $A,B$ 由固定种子 20260928 派生的序列生成，取值均匀分布于 $[-1,1)$；阶数为
+10 组：$32,64,96,128,192$ 和 $256,320,384,512,640$；三种算法使用相同输入，递归基为 32。
+最近点对使用种子 20260928 在 $[0,10^6)^2$ 上均匀生成点，比较
+$n=1{,}000,2{,}000,5{,}000,10{,}000,20{,}000$ 的暴力与分治算法，
+并测量 $n=10^5,3\times10^5,10^6$ 时的分治算法。每组计时重复三次并取最小值，
+生成输入的时间不计入算法计时。矩阵正确性以朴素算法结果为参照；最近点对
+通过两种算法交叉核对。程序支持按要求生成 $10^7$ 个点，本次计时数据最大规模为 $10^6$。
+
+\section{算法分析}
+
+算法步骤和复杂度分析参照课程课件 \textit{Foundations.pdf}：矩阵乘法第 195、197--208 页，
+平面最近点对第 212--222 页。
+
+\subsection{矩阵乘法}
+
+\subsubsection{朴素算法}
+
+按照课件第 195 页的 \textsc{Matrix-Multiply}，依次枚举 $i,j,k$，
+计算每个 $c_{ij}$ 的点积。共有 $n^3$ 次乘法和 $n^2(n-1)$ 次加法，
+时间复杂度为
+\[
+T(n)=\T(n^3).
+\]
+
+\subsubsection{普通分治算法}
+
+按照课件第 197 页，将 $A,B,C$ 分成 $2\times2$ 个子矩阵：
+\[
+\begin{bmatrix}r&s\\t&u\end{bmatrix}
+=
+\begin{bmatrix}a&b\\c&d\end{bmatrix}
+\begin{bmatrix}e&f\\g&h\end{bmatrix}.
+\]
+例如 $r=ae+bg$。四个输出块各需要两个子矩阵乘法，因此
+\[
+T(n)=8T(n/2)+\T(n^2)=\T(n^3).
+\]
+程序对非 2 的幂阶数补零到最近的 2 的幂，并在递归基处使用朴素算法。
+
+\subsubsection{Strassen 算法}
+
+按照课件第 203--208 页，使用七个乘积：
+\[
+\begin{aligned}
+P_1&=a(f-h),&P_2&=(a+b)h,&P_3&=(c+d)e,\\
+P_4&=d(g-e),&P_5&=(a+d)(e+h),\\
+P_6&=(b-d)(g+h),&P_7&=(a-c)(e+f).
+\end{aligned}
+\]
+结果为
+\[
+\begin{aligned}
+r&=P_5+P_4-P_2+P_6,&s&=P_1+P_2,\\
+t&=P_3+P_4,&u&=P_5+P_1-P_3-P_7.
+\end{aligned}
+\]
+每层进行 7 次递归乘法和 $\T(n^2)$ 次加减法，因此
+\[
+T(n)=7T(n/2)+\T(n^2)=\T(n^{\lg 7})
+\approx\T(n^{2.807}).
+\]
+
+\subsection{最近点对}
+
+\subsubsection{暴力算法}
+
+枚举全部点对并计算距离，点对数量为 $\binom n2$，所以时间复杂度为
+\[
+T(n)=\T(n^2).
+\]
+
+\subsubsection{分治算法}
+
+先按 $x$ 坐标排序，用中位竖线将点集分为左右两部分；递归求得左右两侧
+的最近距离 $d$，再检查中线两侧宽度为 $d$ 的条带。条带中的点按 $y$
+坐标排序，每个点只需与后面的常数个点比较。
+
+程序在递归过程中用归并维护按 $y$ 有序的序列，避免每层重新排序，递推式为
+\[
+T(n)=2T(n/2)+\T(n)=\T(n\lg n).
+\]
+
+\section{结果分析}
+
+\subsection{矩阵乘法}
+
+\begin{table}[htbp]
+\centering
+\caption{矩阵乘法运行时间（秒，递归基为 32）}
+\begin{tabular}{rrrr}
+\toprule
+$n$ & 朴素 & 普通分治 & Strassen\\
+\midrule
+128 & 0.002827 & 0.001756 & 0.001336\\
+256 & 0.027568 & 0.013052 & 0.008957\\
+512 & 0.307657 & 0.162814 & 0.063678\\
+640 & 0.403574 & 2.308954 & 0.456740\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/matrix_runtime.pdf}
+\caption{三种矩阵乘法的运行时间（对数纵轴）。}
+\label{fig:matrix-runtime}
+\end{figure}
+
+在 $n=128,256,512$ 时，Strassen 相对于朴素算法的加速比分别约为
+2.12、3.08、4.83。普通分治的渐进复杂度仍为 $\T(n^3)$，但在
+$n=640$ 时需要补零到 $1024$，因此实际时间明显增加；Strassen 也受到
+补零和递归加减开销的影响。由此可见，渐进复杂度和实际性能还受到规模、
+补零以及常数因子的影响。
+
+\begin{table}[htbp]
+\centering
+\caption{Strassen 与朴素算法的乘法次数}
+\begin{tabular}{rrrr}
+\toprule
+$n$ & 朴素 & Strassen & 比值\\
+\midrule
+128 & 2,097,152 & 1,605,632 & 0.7656\\
+256 & 16,777,216 & 11,239,424 & 0.6699\\
+512 & 134,217,728 & 78,675,968 & 0.5859\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+三种矩阵算法均与朴素算法逐元素比较。程序的
+\code{matrix\_bench.exe --selftest} 在 19 个阶数和 6 个递归基下全部通过。
+
+\subsection{最近点对}
+
+\begin{table}[htbp]
+\centering
+\caption{最近点对运行时间（均匀分布，秒）}
+\begin{tabular}{rrrr}
+\toprule
+$n$ & 分治 & 暴力 & 暴力/分治\\
+\midrule
+1,000 & 0.000791 & 0.000514 & 0.65\\
+5,000 & 0.002763 & 0.016163 & 5.85\\
+10,000 & 0.006428 & 0.068225 & 10.61\\
+20,000 & 0.012527 & 0.234409 & 18.71\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/closestpair_runtime.pdf}
+\caption{最近点对算法运行时间（双对数坐标）。}
+\label{fig:closestpair-runtime}
+\end{figure}
+
+在很小的规模下，暴力算法的常数较小，可能暂时快于分治算法；规模增大后，
+分治算法迅速占优。分治算法在 $n=10^5,3\times10^5,10^6$ 时的运行时间
+分别为 0.076369、0.251582、1.005261 秒。对小规模数据做幂函数拟合，
+分治和暴力的实测增长指数分别约为 0.94 和 2.08；在较大规模的分治数据上，
+拟合指数约为 1.12，与 $n\lg n$ 的增长趋势一致。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/closestpair_growth.pdf}
+\caption{最近点对实测增长与 $n\lg n$、$n^2$ 参考曲线。}
+\label{fig:closestpair-growth}
+\end{figure}
+
+\code{experiments/cp\_selftest.cpp} 对多种规模、三种随机分布以及共线点和
+重合点进行交叉验证，分治算法与暴力算法的最近距离全部一致。
+
+\section{总结}
+
+本实验按照课件实现了三种矩阵乘法和两种最近点对算法。矩阵乘法中，
+Strassen 通过减少递归乘法次数获得了渐进优势，但补零和加减操作会影响
+实际表现；最近点对中，分治算法在规模增大后显著优于暴力算法，体现了
+$\T(n\lg n)$ 与 $\T(n^2)$ 的差异。
+
+源码位于 \code{src/}，可执行程序位于 \code{bin/}，实验脚本和原始数据
+位于 \code{experiments/}。
+
+\section*{AI 使用情况说明}
+\addcontentsline{toc}{section}{AI 使用情况说明}
+
+本次作业修改过程中使用了 AI 助手协助整理报告结构、核对课件中的
+Strassen 公式和检查代码接口。算法公式、源码编译、自检程序和实验数据
+均经过独立核对；实验数据由本机程序实际运行产生，未使用 AI 生成数据。
+
+\end{document}

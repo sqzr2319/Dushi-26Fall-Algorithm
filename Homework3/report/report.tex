@@ -1,0 +1,225 @@
+\documentclass[11pt,a4paper]{ctexart}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{geometry}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{hyperref}
+
+\geometry{left=2.5cm,right=2.5cm,top=2.6cm,bottom=2.5cm}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{算法分析与设计基础\quad Homework 3}
+\fancyhead[R]{\thepage}
+\setlength{\headheight}{14pt}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\T}{\Theta}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{2.2cm}
+{\Huge\bfseries 实验报告\par}
+\vspace{0.6cm}
+{\LARGE Homework 3\par}
+\vspace{1.4cm}
+{\Large 题 3：32 位无符号整数排序比较\par}
+\vspace{2.5cm}
+\begin{tabular}{rl}
+\toprule
+课程 & 算法分析与设计基础\\
+学期 & 2026 秋\\
+作业 & Homework 3\\
+日期 & 2026 年 9 月\\
+\bottomrule
+\end{tabular}
+\vfill
+\end{titlepage}
+
+\section*{摘要}
+\addcontentsline{toc}{section}{摘要}
+
+本实验实现并比较插入排序、Shell 排序、快速排序、归并排序和基数排序，
+输入为均匀随机生成的 32 位无符号整数。各算法对同一随机输入进行排序，
+按输入规模记录重复运行时间，并核验排序结果。实测范围根据算法运行代价和
+实验机可用内存设定：插入排序至 $10^5$，Shell 排序至 $10^7$，快速排序、
+归并排序和基数排序至 $10^8$。
+所有计时结果均由本机程序产生。
+
+\tableofcontents
+\newpage
+
+\section{问题}
+
+给定长度为 $n$ 的数组
+$A[1..n]$，其中每个元素属于 $[0,2^{32}-1]$，将数组按非降序排列。
+比较插入排序、Shell 排序、快速排序、归并排序和基数排序的运行时间。
+
+\section{实验环境}
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+项目 & 配置\\
+\midrule
+操作系统 & Windows 11 家庭中文版\\
+处理器 & AMD Ryzen AI 9 HX 370，24 个逻辑处理器\\
+内存 & 32 GB；环境检查记录可用物理内存约 4.4 GiB\\
+编译器 & GCC 14.2.0（MinGW-w64）\\
+编译选项 & \code{-std=c++17 -O2 -Wall -Wextra}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{算法分析}
+
+\subsection{插入排序}
+
+维护已排序前缀。
+每次取出下一个键，从右向左移动所有比它大的元素，再将键放入空位。
+最好情形下输入已有序，时间为 $\T(n)$；随机输入和逆序最坏情形需要
+$\T(n^2)$ 次比较或移动。算法原地进行，额外空间为 $\T(1)$。
+
+\subsection{Shell 排序}
+
+本实验采用 Shell 原始间隔序列：
+$h=\lfloor n/2\rfloor,\lfloor n/4\rfloor,\ldots,1$。
+每个间隔 $h$ 上执行一次插入排序，最后的 $h=1$ 阶段保证整个数组有序。
+该版本原地排序；最坏时间为 $O(n^2)$。
+
+\subsection{快速排序}
+
+取子数组末元素为枢轴，
+从左向右扫描其余元素，将小于等于枢轴的元素交换到左侧，
+最后把枢轴放入两部分之间，然后排序左右子数组。
+分区本身耗时 $\T(n)$，整体满足
+\[
+T(n)=T(k)+T(n-k-1)+\T(n).
+\]
+对随机互异键，枢轴秩的期望分割较均衡，期望时间为 $\T(n\lg n)$。
+已排序或全相等输入会导致连续极端分割，
+最坏时间为 $\T(n^2)$。
+
+\subsection{归并排序}
+
+将数组分为
+两个近似等长部分，递归排序，再用辅助数组稳定合并两个有序部分。递推式为
+\[
+T(n)=2T(n/2)+\T(n)=\T(n\lg n).
+\]
+合并需要 $\T(n)$ 额外空间。实现遇到相等键时先取左侧元素，因此合并过程稳定。
+
+\subsection{基数排序}
+
+从最低有效位开始逐位排序，并要求每趟辅助排序稳定。32 位整数按 8 位一组，
+共进行四趟稳定计数排序；每趟有 $2^8=256$ 个桶，时间为
+$\T(n+2^8)$。因此对固定 32 位键，整体时间为
+\[
+4\T(n+2^8)=\T(n),
+\]
+额外数组空间为 $\T(n)$。四趟结束后结果回到输入数组。
+
+\section{实验设计}
+
+输入规模按题目给定为
+\[
+10,\ 10^2,\ 10^3,\ 10^4,\ 10^5,\ 10^6,\ 10^7,\ 10^8,\ 10^9.
+\]
+每个规模使用种子 20260929 的 \code{std::mt19937} 生成 32 位整数，
+因此各算法处理同一组输入，且取值覆盖 $[0,2^{32}-1]$。每个可执行的
+规模与算法组合重复三次，结果表报告中位数。$n\le10^3$ 时，为降低计时器分辨率
+造成的误差，每次计时会排序 $100000/n$ 份同源输入副本，并以总时间除以副本数作为
+单次平均值；批次数写入原始 CSV。$n>10^3$ 时每次只排序一份输入。计时使用
+\code{std::chrono::steady\_clock}；输入生成、工作数组复制和正确性检查不计入
+排序时间，归并排序和基数排序所需辅助缓冲区的分配计入各自排序时间。
+
+插入排序、Shell 排序、快速排序、归并排序和基数排序的实测上限依次设为
+\[
+10^5,\quad 10^7,\quad 10^8,\quad 10^8,\quad 10^8.
+\]
+$10^9$ 个元素的单个数组占用约 3.73 GiB；
+每个算法还要复制一份工作数组，因此快速排序至少需要约 7.45 GiB；
+归并排序和基数排序各自再需一份辅助数组，至少需要约 11.18 GiB。
+环境检查记录可用物理内存约为 4.4 GiB，因此该规模不具备安全的实际计时条件。
+过高的二次算法规模也不执行；程序将这些组合写入 CSV 并标记为
+\code{skipped\_limit} 或
+\code{skipped\_memory}。
+
+对 $n\le 10^6$ 的结果，与仅用于核验的 \code{std::sort} 完整排序结果逐元素
+比较。对更大的输入，仅检查输出非降序，并比较输入
+与输出的 64 位元素和及 64 位混合哈希异或指纹。
+
+\section{结果分析}
+
+\subsection{运行时间}
+
+表 \ref{tab:runtime} 给出各规模的中位数运行时间，单位为毫秒；
+“--”表示该算法在对应规模没有实测记录。图 \ref{fig:runtime} 使用双对数坐标，
+便于观察输入增长时各算法的相对斜率。
+
+\begin{table}[htbp]
+\centering
+\caption{排序算法运行时间中位数（毫秒）}
+\label{tab:runtime}
+\small
+\input{figures/summary_table.tex}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/sorting_runtime.pdf}
+\caption{排序算法运行时间（双对数坐标）。}
+\label{fig:runtime}
+\end{figure}
+
+\subsection{复杂度与实测增长}
+
+为作粗略对照，对计时中位数作 $\log T=\alpha\log n+c$ 的线性拟合。
+拟合区间只使用实际测得的数据点，结果见表 \ref{tab:slope}。$\alpha$ 受有限
+规模、缓存、内存分配和计时噪声影响。
+
+\begin{table}[htbp]
+\centering
+\caption{实测运行时间的对数拟合斜率}
+\label{tab:slope}
+\small
+\input{figures/slope_table.tex}
+\end{table}
+
+拟合斜率分别为 1.97、1.30、1.24、1.20 和 0.99。插入排序的斜率接近随机输入
+下的二次增长；Shell 排序在本实验所用的逐次减半间隔下明显低于插入排序。
+快速排序和归并排序的有限区间斜率接近，
+与 $\T(n\lg n)$ 的理论增长相符；固定 32 位宽度的四趟基数排序斜率接近 1。
+
+在 $n=10^8$ 时，快速排序、归并排序和基数排序的中位数分别为
+18.798、23.795 和 1.064 秒；基数排序约为快速排序的 17.7 倍、归并排序的
+22.4 倍快。在该固定宽度整数域和本机上，稳定计数分配的四趟扫描具有明显优势。
+
+\subsection{正确性与未测规模}
+
+五种算法均通过边界与重复值自检，包括空数组、单元素、递增和递减序列、
+重复元素以及 0、$2^{31}$ 和 $2^{32}-1$ 等边界键。计时规模 $n\le10^6$
+又与标准排序结果逐元素核对；更大规模的所有已完成记录均通过有序性与指纹
+检查。原始数据文件保存每次试验时间、校验结果和跳过原因。
+
+\section{总结}
+
+本实验完成了五种必做排序算法，并在相同随机整数输入上比较运行时间。
+结果报告包括逐次计时数据、各算法中位数、双对数运行时间图和实测增长斜率。
+
+\section*{AI 使用情况说明}
+\addcontentsline{toc}{section}{AI 使用情况说明}
+
+本次作业修改过程中使用了 AI 助手协助整理报告结构、核对课件中的实现和检
+查代码接口。算法公式、源码编译、自检程序和实验数据均经过独立核对；实验数据由本机程序
+实际运行产生，未使用 AI 生成数据。
+
+\end{document}
